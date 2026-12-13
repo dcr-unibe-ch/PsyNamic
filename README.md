@@ -54,6 +54,19 @@ git push origin main
     * the scripts for training and feeding data while training
     * performance evaluation and plots
     --> the actual trained models are on the server
+* `analysis` contains the manuscript analysis of the database (numbers, figures, database exports in `analysis/export`)
+* `validation` contains the coverage validation of the PubMed fetch pipeline against systematic reviews
 * `PsyNamic-Webapp` contains the webapp for the living systematic review
 * `PsyNamic-Prodigy` contains the prodigy setup for the annotation process
 * `test` contains some not up-to-dat test cases for the data processing
+
+## How to run the analysis and validation notebooks
+`analysis/` and `validation/` were moved here from PsyNamic-Webapp. They use the webapp's code and data:
+* Check out the `PsyNamic-Webapp` submodule. The notebooks put it first on `sys.path` and read data from `PsyNamic-Webapp/data/`.
+* Run each notebook with its own folder as the working directory.
+* Database settings come from `PsyNamic-Webapp/.env`. `validation/validation_post_revision.ipynb` also needs `DATABASE_URL` set in the environment.
+* Export the database tables for the analysis with:
+```bash
+cd PsyNamic-Webapp
+python -m data.export ../analysis/export
+```

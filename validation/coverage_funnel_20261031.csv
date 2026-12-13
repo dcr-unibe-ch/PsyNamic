@@ -1,0 +1,10 @@
+,"all, refined","not in BERT train/val, refined","all, original","not in BERT train/val, original"
+eligible,270.0,75.0,270.0,75.0
+in PubMed,254.0,63.0,254.0,63.0
+retrieved by search string,244.0,54.0,205.0,26.0
+classified relevant by BERT,233.0,47.0,200.0,23.0
+with abstract = automated coverage,230.0,44.0,199.0,22.0
+automated coverage %,85.2,58.7,73.7,29.3
+BERT recall on retrieved %,95.5,87.0,97.6,88.5
+combined coverage (in PsyNamic),231.0,43.0,231.0,43.0
+combined coverage %,85.6,57.3,85.6,57.3
