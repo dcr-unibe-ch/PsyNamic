@@ -31,6 +31,28 @@ MODEL_COLORS = {
     "biobert": "#d62728", "clinicalbert": "#9467bd", "biolinkbert": "#8c564b"
 }
 
+# PLOS figure requirements (https://journals.plos.org/digitalhealth/s/figures): drawn at final size, (max 7.5 x 8.75 in), Arial 8-12 pt, no title in the figure, TIFF with LZW, RGB without alpha, 300-600 dpi
+PLOS_MAX_WIDTH_IN, PLOS_MAX_HEIGHT_IN = 7.5, 8.75
+PLOS_RC = {
+    "font.family": "sans-serif", "font.sans-serif": ["Arial"], "font.size": 8,
+    "axes.labelsize": 9, "axes.titlesize": 9, "xtick.labelsize": 8, "ytick.labelsize": 8,
+    "legend.fontsize": 8, "legend.title_fontsize": 8,
+}
+
+
+def save_plos_tiff(fig, save_path: str, dpi: int = 600):
+    """ Saves fig as PLOS TIFF: LZW, RGB (no alpha), tight bbox with a 2 pt white border; warns if larger than allowed """
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=dpi, bbox_inches="tight", pad_inches=2 / 72, facecolor="white")
+    img = Image.open(buf).convert("RGB")
+    w_in, h_in = img.width / dpi, img.height / dpi
+    if w_in > PLOS_MAX_WIDTH_IN + 0.02 or h_in > PLOS_MAX_HEIGHT_IN + 0.02:
+        print(f"WARNING: {save_path} is {w_in:.2f} x {h_in:.2f} in (max {PLOS_MAX_WIDTH_IN} x {PLOS_MAX_HEIGHT_IN})")
+    img.save(save_path, compression="tiff_lzw", dpi=(dpi, dpi))
+    print(f"Saved {save_path}: {img.width} x {img.height} px = {w_in:.2f} x {h_in:.2f} in at {dpi} dpi")
+
 
 def extract_predictions(test_pred_file: str, is_multilabel: bool, threshold: float = 0.5) -> tuple:
     """ Extracts labels, predicte labels and probability distribution from a test_predicitions.csv
@@ -666,8 +688,15 @@ def plot_best_f1_scores(directory, val_directory):
 
 
 def bar_plot_with_ci(data: pd.DataFrame, x_col: str, y_col: str, title: str, save_path: str, exclude_tasks: list[str] = ['NER'],
-                     median_value: float = None):
-    """ median_value: if given, drawn as a grey dashed line (e.g. the median F1 over the reported parameters) """
+                     median_value: float = None, figsize: tuple = (12, 6), compact: bool = False, plos: bool = False):
+    """ median_value: if given, drawn as a grey dashed line (e.g. the median F1 over the reported parameters)
+        compact: layout for narrow figures (legend above the plot without headers, lower CI label below the cap)
+        plos: manuscript version (PLOS requirements): final size, Arial 8-9 pt, no title, saved as TIFF
+    """
+    if plos:
+        with plt.rc_context(PLOS_RC):
+            return bar_plot_with_ci(data, x_col, y_col, None, save_path, exclude_tasks, median_value,
+                                    figsize=(7.2, 3.9), compact=True)
     # Remove excluded tasks
     data = data[~data['task'].isin(exclude_tasks)]
 
@@ -675,8 +704,8 @@ def bar_plot_with_ci(data: pd.DataFrame, x_col: str, y_col: str, title: str, sav
     df_tasks = data.sort_values(by=y_col, ascending=False).reset_index(drop=True)
 
     # Plot
-    fig, ax = plt.subplots(figsize=(12, 6))
-    
+    fig, ax = plt.subplots(figsize=figsize)
+
     # Bar plot without built-in error bars
     sns.barplot(
         x=x_col,
@@ -691,10 +720,11 @@ def bar_plot_with_ci(data: pd.DataFrame, x_col: str, y_col: str, title: str, sav
 
     # Add hatches to NER tasks
     ner_task_names = [task.lower() for task in NER_TASKS]
+    hatch = '////' if compact else '//'  # denser in the small PLOS version so the legend box shows the stripes
     for bar in ax.patches:
         task_name = df_tasks.iloc[int(bar.get_x() + bar.get_width() / 2)]['task'].lower()
         if task_name in ner_task_names:
-            bar.set_hatch('//')
+            bar.set_hatch(hatch)
 
     # Add error bars manually
     for index, row in df_tasks.iterrows():
@@ -702,14 +732,14 @@ def bar_plot_with_ci(data: pd.DataFrame, x_col: str, y_col: str, title: str, sav
         yerr_upper = row["ci_upper"] - row[y_col]
         ax.errorbar(index, row[y_col],
                     yerr=[[yerr_lower], [yerr_upper]],
-                    fmt='none', color='black', capsize=5)
+                    fmt='none', color='black', capsize=3 if compact else 5, elinewidth=0.8 if compact else None)
 
         # Display values
         ax.text(index, 0.02,
             f"{row[y_col]:.2f}", ha="center", va="bottom", color="black", fontsize=8)
 
-        ax.text(index, row["ci_lower"] - 0.04,
-                f"{row['ci_lower']:.2f}", ha="center", va="bottom", color="black", fontsize=8)
+        ax.text(index, row["ci_lower"] - (0.015 if compact else 0.04),
+                f"{row['ci_lower']:.2f}", ha="center", va="top" if compact else "bottom", color="black", fontsize=8)
 
         ax.text(index, row["ci_upper"] + 0.01,
                 f"{row['ci_upper']:.2f}", ha="center", va="bottom", color="black", fontsize=8)
@@ -740,13 +770,38 @@ def bar_plot_with_ci(data: pd.DataFrame, x_col: str, y_col: str, title: str, sav
                 ha='right', va='bottom', color='grey', fontsize=8)
         handles += [spacer, Line2D([], [], color='grey', linestyle='--', label='Median F1 Score')]
 
-    legend = ax.legend(
-        handles=handles,
-        loc="upper left",
-        bbox_to_anchor=(1, 1),
-        frameon=True,
-        handlelength=1.5
-    )
+    if compact:
+        box = dict(handlelength=2.0, handleheight=1.0, handletextpad=0.5, columnspacing=1.2,
+                   frameon=False, borderpad=0, borderaxespad=0, alignment="left")
+        groups = [
+            ([mpatches.Patch(facecolor=c, edgecolor='none', label=m) for m, c in MODEL_COLORS.items()],
+             'Model', 3, box),
+            ([mpatches.Patch(facecolor='gray', edgecolor='none', label='Abstract-level'),
+              mpatches.Patch(facecolor='gray', edgecolor='white', linewidth=0, hatch=hatch, label='Token-level')],
+             'Parameter Level', 1, box),
+        ]
+        if median_value is not None:
+            groups.append(([Line2D([], [], color='grey', linestyle='--', linewidth=1, label='Median F1 Score')],
+                           None, 1, box))
+        renderer = fig.canvas.get_renderer()
+        x = 0
+        for group_handles, group_title, ncol, kw in groups:
+            legend = ax.legend(handles=group_handles, title=group_title, ncol=ncol,
+                               loc="lower left", bbox_to_anchor=(x, 1.03), **kw)
+            if group_title:
+                legend.get_title().set_weight('bold')
+            ax.add_artist(legend)
+            legend.set_clip_on(False)  # add_artist clips to the axes, the legends sit above them
+            x = legend.get_window_extent(renderer).transformed(ax.transAxes.inverted()).x1 + 0.06
+        ax.legend_ = None  # all groups are drawn as added artists
+    else:
+        legend = ax.legend(
+            handles=handles,
+            loc="upper left",
+            bbox_to_anchor=(1, 1),
+            frameon=True,
+            handlelength=1.5
+        )
 
     # Make headers bold
     for text in legend.get_texts():
@@ -758,12 +813,15 @@ def bar_plot_with_ci(data: pd.DataFrame, x_col: str, y_col: str, title: str, sav
     # Formatting
     ax.set_ylabel(f"Best F1 Score")
     ax.set_xlabel("Parameter")
-    ax.set_title(title)
+    if title:
+        ax.set_title(title)
     ax.set_xticks(np.arange(len(df_tasks)))
     ax.set_xticklabels(df_tasks[x_col], rotation=45, ha="right")
     ax.set_ylim(0, 1)
 
-    if save_path:
+    if save_path and save_path.endswith((".tif", ".tiff")):
+        save_plos_tiff(fig, save_path)
+    elif save_path:
         plt.savefig(save_path, bbox_inches="tight")
     else:
         plt.show()
